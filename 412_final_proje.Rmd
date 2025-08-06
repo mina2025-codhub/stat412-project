@@ -1,0 +1,900 @@
+---
+title: "412-project"
+author: "mina"
+date: "2025-05-11"
+output: html_document
+---
+```{r}
+#STEP 1
+#The aim of this project is to analyze and model income data through Exploratory Data Analysis (EDA), Statistical Data Analysis, and predictive modeling techniques to identify key factors influencing income and build an accurate model for income prediction
+```
+
+
+```{r}
+#STEP 2
+#source : https://www.kaggle.com/datasets/wenruliu/adult-income-dataset/versions/2?resource=download
+#age: The age of the individual
+#workclass: Type of employment
+#fnlwgt: Final weight put into this person
+#education: Highest level of education achieved
+#education-num: Number of years of education completed
+#marital-status: Marital status
+#occupation: Occupation type
+#relationship: Relationship status within a family
+#race: Race of the individual
+#sex: Gender of the individual: Male or Female
+#capital-gain: Capital gains, If the person gain any money with another activity
+#capital-loss: Capital losses, If the person lost any money with another activity
+#hours-per-week: Number of hours worked per week 
+#native-country: Country of origin
+#DEPENDENT VARIABLE:
+#income: Target variable indicating whether the individual's income exceeds $50,000 per year: '>50K' or '<=50K'.
+
+```
+
+
+
+
+```{r}
+#STEP3 
+data <- read.csv("adult.csv")
+head(data)
+str(data)
+
+
+```
+
+```{r}
+#I have many categorical data, that can be hard to capture in the modeling.They are all characters which should be convert to factors.
+character_columns <- c("workclass", "education", "marital.status", "occupation",
+                       "relationship", "race", "gender", "native.country", "income")
+
+for (col in character_columns) {
+  data[[col]] <- as.factor(data[[col]])
+}
+
+summary(data)
+
+#capital loss and capital gain have many 0s. Their distributions are probably skewed(by looking at their mean not being 0 but 3rd quantile being 0 )
+#there are nas in workclass, occupation,native country
+#to understand better lets use table
+```
+
+```{r}
+table(data$workclass)
+table(data$education)
+table(data$marital.status)
+table(data$occupation)
+table(data$relationship)
+table(data$race)
+table(data$gender)
+table(data$native.country)
+table(data$income)
+
+```
+
+```{r}
+data[data == "?"] <- NA
+```
+
+
+
+
+```{r}
+#install.packages("naniar")
+library(naniar)
+mcar_test(data)
+#Since p-value = 0 < 0.05, you reject H₀. This means:
+#The data is not MCAR.
+#Missingness depends on observed or unobserved variables.
+#This strongly suggests your missing data is either:
+#MAR (Missing At Random) — depends on other variables in your dataset, or
+#Because the data is not MCAR, you cannot use naive deletion methods, because they will bias your results.
+
+```
+
+
+```{r}
+##missingness mechanism
+# Visualize missingness
+vis_miss(data)                 # Heatmap of missingness
+gg_miss_upset(data)            # Missingness patterns
+miss_var_summary(data)         # % of missing by variable
+
+# Explore correlation between missingness and other features
+gg_miss_fct(data, fct = income) # Are missing values related to income group?
+
+```
+
+```{r}
+library(dplyr)
+
+# 1. Check number of unique values
+sapply(data, function(x) length(unique(x)))
+```
+```{r}
+# 2. Check which variables are nearly constant
+nearZeroVar <- sapply(data, function(x) is.numeric(x) && sd(x, na.rm = TRUE) < 1e-5)
+names(data)[nearZeroVar]
+```
+
+
+
+```{r}
+# 3. Check missingness per column
+colSums(is.na(data))
+```
+
+```{r}
+#I checked unique combinations between education and education.num.
+edu_mapping <- unique(data[, c("education", "educational.num")])
+edu_mapping <- edu_mapping[order(edu_mapping$educational.num), ]
+print(edu_mapping)
+
+#Education was a categorical variable which was basically the same with the continuous variable education.num. Hence, I drop it. I kept `educational.num` as it's numeric and better for modeling.
+data$education <- NULL
+```
+
+```{r}
+library(dplyr)
+
+# Step 1: Check top countries
+table(data$native.country) %>% sort(decreasing = TRUE) %>% head(10)
+
+# Step 2: Keep top 5 countries and collapse the rest
+top_countries <- names(sort(table(data$native.country), decreasing = TRUE))[1:5]
+
+# Step 3: Recode
+data$native.country <- as.character(data$native.country)  # Convert to character
+data$native.country <- ifelse(data$native.country %in% top_countries,
+                              data$native.country, "Other")
+
+# Step 4: Convert back to factor
+data$native.country <- as.factor(data$native.country)
+
+```
+
+
+```{r}
+#install.packages("mice")
+library(mice)
+
+# Run multiple imputation
+imputed_data <- mice(data, m = 5, method = "pmm", seed = 123)
+
+# View summary
+summary(imputed_data)
+
+# Extract completed data
+data_complete <- complete(imputed_data, 1)
+
+```
+
+```{r}
+table(data$native.country)
+table(data_complete$native.country)
+```
+
+```{r}
+# Visualize missingness
+vis_miss(data_complete)                 # Heatmap of missingness
+miss_var_summary(data_complete)         # % of missing by variable
+
+# Explore correlation between missingness and other features
+gg_miss_fct(data_complete, fct = income) # Are missing values related to income group?
+
+```
+
+
+```{r}
+# View imputed values for each variable
+imputed_data$imp$workclass
+imputed_data$imp$occupation
+imputed_data$imp$native.country
+
+```
+
+```{r}
+summary(data_complete)
+```
+```{r}
+table(data_complete$native.country)
+table(data_complete$workclass)
+table(data_complete$occupation)
+# the level wasn’t removed.
+```
+```{r}
+# Drop unused factor levels in a clean way
+data_complete$native.country <- droplevels(data_complete$native.country)
+data_complete$workclass <- droplevels(data_complete$workclass)
+data_complete$occupation <- droplevels(data_complete$occupation)
+#fixed
+```
+
+
+
+```{r}
+#I will not do dimension reduction as it is not necessary.
+#I will not do feature engineering as combining or transforming my variables are not giving any new information.
+```
+
+```{r}
+#STEP 5
+library(nortest)
+library(ggplot2)
+library(gridExtra)
+```
+
+```{r}
+# research questions with statistical tests and visualizations.
+```
+
+```{r}
+imputed_data$age <- as.numeric(imputed_data$age)
+```
+
+```{r}
+str(data_complete)
+```
+
+
+```{r}
+#How does an individual’s age influence their income level (<=50K vs >50K)?
+# Normality check
+#Shapiro-Willk test fails because the sample size for the target categories are higher than 5000.
+# I will use Anderson-Darling Test.
+
+ad.test(data_complete$age[data_complete$income == "<=50K"])
+#p-value less than 2.2e-16, suggesting strong evidence against the null hypothesis of normality.
+ad.test(data_complete$age[data_complete$income == ">50K"])
+#p-value less than 2.2e-16, suggesting strong evidence against the null hypothesis of normality.
+
+library(dplyr)
+hist(data_complete$age[data_complete$income == "<=50K"],
+     main = "Age Distribution for Individuals Earning ≤ $50,000",
+     xlab = "Age",
+     ylab = "Frequency",
+     col = "pink3",
+     border = "white")
+
+qqnorm(data_complete$age[data_complete$income == "<=50K"])
+#Does not seem normal visually neither
+
+# Variance check
+library(car)
+leveneTest(age ~ income, data = data_complete)
+#Reject null hypothesis, Variances are not equal between groups, 
+#Assumption of equal variance is violated
+
+# As both assumptions failed I will use non-parametric test, Wilcoxon Rank Sum Test.
+wilcox.test(age ~ income, data = data_complete)
+#p-value < 2.2e-16, significant difference in age distributions between income groups.
+
+```
+```{r}
+ggplot(data_complete, aes(x = income, y = age, fill = income)) +
+  geom_violin(trim = FALSE) +
+  geom_boxplot(width = 0.1, fill = "white") +
+  labs(title = "Age Distribution by Income", x = "Income", y = "Age")
+# white part especially shows the significant difference between income groups.
+```
+
+
+
+```{r}
+# Is income distribution significantly different across workclass types?
+tab <- table(data_complete$workclass, data_complete$income)
+
+# 2. Run chi-square test
+chisq <- chisq.test(tab)
+
+# 3. View expected counts
+chisq$expected
+
+# 4. Check assumption conditions
+sum(chisq$expected < 5)         # number of cells < 5
+mean(chisq$expected < 5)        # % of cells < 5
+any(chisq$expected < 1)         # are there any critical violations?
+#Chi-square assumptions met:
+chisq.test(tab)
+#p-value < 2.2e-16  the null hypothesis is rejected
+#there is a statistically significant relationship between the variables.
+#p-value < 2.2e-16  the null hypothesis is rejected
+#There is a statistically significant relationship between the variables.
+```
+
+
+
+```{r}
+#do more educated people earn more??????????
+#What is the relationship between education and income level?
+ad.test(data_complete$educational.num[data_complete$income == "<=50K"])
+#p-value less than 2.2e-16, suggesting strong evidence against the null hypothesis of normality.
+ad.test(data_complete$educational.num[data_complete$income == ">50K"])
+#p-value less than 2.2e-16, suggesting strong evidence against the null hypothesis of normality.
+
+hist(data_complete$educational.num[data_complete$income == "<=50K"])
+#does not seem normal visually neither
+
+# Variance check
+library(car)
+leveneTest(educational.num ~ income, data = data_complete)
+#Reject null hypothesis, Variances are not equal between groups, 
+#Assumption of equal variance is violated.
+
+# As both assumptions failed I will use non-parametric test, Wilcoxon Rank Sum Test.
+wilcox.test(educational.num ~ income, data = data_complete)
+#p-value < 2.2e-16, significant difference in educational level distributions
+#between income groups.
+#Yes, more educated people tend to earn more.
+#The difference in education levels between income groups is statistically significant and consistent #with the expectation that higher education leads to higher income.
+```
+
+```{r}
+boxplot(educational.num ~ income, data = data_complete,
+        main = "Education Level vs Income",
+        ylab = "Education Level (1 = lowest, 16 = highest)",
+        xlab = "Income Group",
+        col = c("lightblue", "pink3"))
+
+```
+
+```{r}
+#Are there observable disparities in income across different racial groups?
+tab <- table(data_complete$race, data_complete$income)
+
+# 2. Run chi-square test
+chisq <- chisq.test(tab)
+
+# 3. View expected counts
+chisq$expected
+
+# 4. Check assumption conditions
+sum(chisq$expected < 5)         # number of cells < 5
+mean(chisq$expected < 5)        # % of cells < 5
+any(chisq$expected < 1)         # are there any critical violations?
+#assumptions are met
+
+chisq.test(tab)
+#p-value < 2.2e-16  the null hypothesis is rejected
+#there is a statistically significant relationship between the variables.
+```
+
+```{r}
+#Is there a gender gap in income in this dataset?
+table_gender <- table(data_complete$gender, data_complete$income)
+
+# 2. Run chi-square test
+chisq <- chisq.test(table_gender)
+
+# 3. View expected counts
+chisq$expected
+
+# 4. Check assumption conditions
+sum(chisq$expected < 5)         # number of cells < 5
+mean(chisq$expected < 5)        # % of cells < 5
+any(chisq$expected < 1)         # are there any critical violations?
+#assumptions are met
+
+chisq.test(table_gender)  #p-value < 2.2e-16  the null hypothesis is rejected
+#There is a statistically significant relationship between the variables.
+```
+
+```{r}
+#How do capital gains contribute to a person being in the higher income group?
+hist(data_complete$capital.gain[data_complete$income == "<=50K"])
+qqnorm(data_complete$capital.gain[data_complete$income == "<=50K"])
+#It is not normal visually, as expected because of many 0's. It is highly skewed.
+
+#Lets use a non-parametric test, Wilcoxon Rank Sum Test.
+wilcox.test(capital.gain ~ income, data = data_complete)
+#p-value < 2.2e-16, significant difference in between additional money gain and income groups.
+
+```
+
+```{r}
+boxplot(capital.gain ~ income, data = data_complete,
+        main = "capital.gain vs Income",
+        ylab = "capital.gain",
+        xlab = "Income Group",
+        col = c("lightblue", "lightgreen"))
+
+```
+
+```{r}
+#Do individuals with capital losses differ in income level compared to those without?
+hist(data_complete$capital.loss[data_complete$income == "<=50K"])
+qqnorm(data_complete$capital.loss[data_complete$income == "<=50K"])
+#It is not normal visually, as expected because of many 0's. It is highly skewed.
+
+#Lets use a non-parametric test, Wilcoxon Rank Sum Test.
+wilcox.test(capital.loss ~ income, data = data_complete)
+#p-value < 2.2e-16, significant difference in between additional money loss and income groups.
+
+```
+
+```{r}
+#Is there a relationship between hours worked per week and income level?
+ad.test(data_complete$hours.per.week[data_complete$income == "<=50K"])
+#p-value less than 2.2e-16, suggesting strong evidence against the null hypothesis of normality.
+ad.test(data_complete$hours.per.week[data_complete$income == ">50K"])
+#p-value less than 2.2e-16, suggesting strong evidence against the null hypothesis of normality.
+
+hist(data_complete$hours.per.week[data_complete$income == "<=50K"])
+qqnorm(data_complete$hours.per.week[data_complete$income == "<=50K"])
+#does not seem normal visually neither
+
+# Variance check
+library(car)
+leveneTest(hours.per.week ~ income, data = data_complete)
+# p-value = 0.0006 < 0.05
+#Reject null hypothesis, Variances are not equal between groups, 
+#Assumption of equal variance is violated
+
+# As both assumptions failed
+wilcox.test(hours.per.week ~ income, data = data_complete)
+#p-value < 2.2e-16, significant difference in between working hours per week and income groups.
+
+```
+```{r}
+boxplot(hours.per.week ~ income, data = data_complete,
+        main = "Working Hours per week vs Income",
+        ylab = "Working Hours per week",
+        xlab = "Income Group",
+        col = c("lightblue", "pink3"))
+
+```
+```{r}
+str(data_complete) 
+sum(is.na(data_complete))
+```
+
+
+```{r}
+#encoding
+#install.packages("fastDummies")
+
+```
+
+
+```{r}
+##passed
+# Load necessary library
+#library(dplyr)
+
+# View structure to confirm which variables are factors
+str(data_complete)
+
+# Convert factor variables (except income) to one-hot encoded format
+# Drop first level to avoid multicollinearity (optional)
+#data_onehot <- data_complete %>%
+#  select(-income) %>%                      # exclude target
+#  mutate(across(where(is.factor), as.character)) %>%  # convert factors to characters
+#  fastDummies::dummy_cols(remove_first_dummy = TRUE, remove_selected_columns = TRUE)
+
+# Add back the income variable
+data_onehot$income <- data_complete$income
+
+# View result
+str(data_onehot)
+
+```
+
+```{r}
+#STEP 6
+
+# Load necessary libraries
+library(caret)
+library(fastDummies)
+library(dplyr)
+
+# Step 1: Set seed for reproducibility
+set.seed(412)
+
+# Step 2: One-hot encode categorical variables (except target)
+data_encoded <- data_complete %>%
+  fastDummies::dummy_cols(select_columns = c("workclass", "marital.status", "occupation",
+                                              "relationship", "race", "gender", "native.country"),
+                          remove_first_dummy = TRUE,
+                          remove_selected_columns = TRUE)
+
+# Step 3: Create binary target variable: y = 1 if income >50K
+data_encoded$y <- ifelse(data_complete$income == ">50K", 1, 0)
+
+# Step 4: Stratified train-test split (80/20)
+train_index <- createDataPartition(data_encoded$y, p = 0.8, list = FALSE)
+train_data <- data_encoded[train_index, ]
+test_data  <- data_encoded[-train_index, ]
+
+# Step 5: Drop original income column (optional since y is created)
+train_data$income <- NULL
+test_data$income <- NULL
+
+# Step 6: Final check
+str(train_data)
+table(train_data$y)
+
+```
+```{r}
+table(test_data$y)
+```
+
+
+```{r}
+#install.packages(c("e1071", "nnet"))
+library(caret)
+set.seed(412)
+```
+```{r}
+# 2. Recode y as a factor with labels (caret expects factor for classification)
+train_data$y <- factor(ifelse(train_data$y == 1, "High", "Low"), levels = c("High", "Low"))
+test_data$y  <- factor(ifelse(test_data$y == 1, "High", "Low"), levels = c("High", "Low"))
+
+
+# Control for classification with ROC
+ctrl <- trainControl(
+  method = "cv",
+  number = 5,
+  classProbs = TRUE,
+  summaryFunction = twoClassSummary,
+  savePredictions = TRUE
+)
+
+set.seed(412)
+model_logit <- train(
+  y ~ ., 
+  data = train_data,
+  method = "glm",
+  family = "binomial",
+  metric = "ROC",
+  trControl = ctrl
+)
+
+# Get class predictions and probabilities
+pred_logit <- predict(model_logit, newdata = test_data, type = "raw")
+prob_logit <- predict(model_logit, newdata = test_data, type = "prob")
+
+# Confusion matrix
+confusionMatrix(pred_logit, test_data$y)
+
+# AUC (optional)
+library(pROC)
+roc_obj <- roc(response = test_data$y, predictor = prob_logit[, "High"])
+auc(roc_obj)
+
+```
+```{r}
+#This is a solid classification performance for logistic regression, especially given the class imbalance. However, the model is more cautious, favoring "Low" income predictions — as seen by the high specificity but moderate sensitivity.
+```
+
+```{r}
+install.packages("ResourceSelection")
+library(ResourceSelection)
+# Hosmer-Lemeshow test (not for linearity, but model fit)
+hoslem.test(as.numeric(test_data$y) - 1, fitted(model_logit$finalModel), g = 10)
+
+```
+```{r}
+library(car)
+# This checks for linearity in the logit
+# Make a numeric version of y
+train_data$y_numeric <- ifelse(train_data$y == "High", 1, 0)
+
+# Fit model on that version
+logit_model <- glm(y_numeric ~ age + educational.num + hours.per.week + capital.gain + capital.loss,
+                   data = train_data,
+                   family = binomial)
+
+# Hosmer-Lemeshow test (use g = 10 groups)
+library(ResourceSelection)
+hoslem.test(train_data$y_numeric, fitted(logit_model), g = 10)
+
+```
+```{r}
+library(car)
+vif(logit_model)
+#no problematic collinearity.
+```
+
+```{r}
+cooksd <- cooks.distance(logit_model)
+influential <- which(cooksd > (4 / nrow(train_data)))
+length(influential)  # Should be small
+#model may be unstable.
+```
+```{r}
+# Refit with significant variables only
+reduced_model <- glm(y_numeric ~ age + hours.per.week + capital.gain,
+                     data = train_data,
+                     family = binomial)
+
+summary(reduced_model)
+
+# Check influence again
+cooksd_reduced <- cooks.distance(reduced_model)
+sum(cooksd_reduced > (4 / nrow(train_data)))  # Influential count again
+
+# Optional: VIF
+library(car)
+vif(reduced_model)
+
+```
+
+
+
+```{r}
+# Create y
+data_complete$y_numeric <- ifelse(data_complete$income == ">50K", 1, 0)
+
+# Split
+set.seed(412)
+train_index <- createDataPartition(data_complete$y_numeric, p = 0.8, list = FALSE)
+train_data <- data_complete[train_index, ]
+test_data  <- data_complete[-train_index, ]
+
+# Build model using factor variables
+model_full <- glm(y_numeric ~ age + hours.per.week + capital.gain + capital.loss +
+                  workclass + marital.status + occupation + gender + race + native.country,
+                  data = train_data, family = binomial)
+
+summary(model_full)
+
+
+```
+
+```{r}
+# Make sure the outcome variable is numeric 0/1
+train_data$y_numeric <- ifelse(train_data$income == ">50K", 1, 0)
+
+# Fit reduced logistic regression model with these variables:
+reduced_model <- glm(
+  y_numeric ~ age + hours.per.week + capital.gain + capital.loss +
+    workclass + marital.status + occupation + gender + race + native.country,
+  data = train_data,
+  family = binomial
+)
+
+# View model summary
+summary(reduced_model)
+
+```
+```{r}
+table(train_data$y_numeric)
+summary(train_data$y_numeric)
+```
+
+
+
+```{r}
+#https://pubmed.ncbi.nlm.nih.gov/21996075/#:~:text=Basic%20assumptions%20that%20must%20be,lack%20of%20strongly%20influential%20outliers.
+
+# model selection - Logistic because of binary response
+#Basic assumptions that must be met for logistic regression include 
+#independence of errors ----each row is a unique individual so checked
+#linearity in the logit for continuous variables, 
+#absence of multicollinearity,  --- I will check VIF for this
+#lack of strongly influential outliers -- I will check this below
+#binary response --- We have this
+
+```
+
+
+```{r}
+#linearity in the logit for continuous variables, 
+library(dplyr)
+library(car)
+
+train_data <- train_data %>%
+  mutate(income = ifelse(income == ">50K", 1, 0))
+
+# Add interaction terms
+train_data <- train_data %>%
+  mutate(log_age = age * log(age),
+         log_edu = educational.num * log(educational.num),
+         log_hours = hours.per.week * log(hours.per.week))
+
+model_linearity <- glm(income ~ age + educational.num + hours.per.week +
+                         log_age + log_edu + log_hours,
+                       data = train_data,
+                       family = binomial)
+
+summary(model_linearity)
+#three log interaction terms are significant,these continuous variables and the log odds of the outcome is not linear.
+```
+
+
+```{r}
+#linearity in the logit for continuous variables, 
+library(splines)
+model_spline <- glm(income ~ ns(age, 3) + ns(educational.num, 3) + ns(hours.per.week, 3),
+                    data = train_data, family = binomial)
+summary(model_spline)
+#I should use these instead of my continuous variables
+```
+
+```{r}
+#lack of strongly influential outliers
+y <- ifelse(train_data$income == ">50K", 1, 0)
+model <- glm(y ~ age + educational.num + hours.per.week + capital.gain + capital.loss,
+             data = train_data,
+             family = binomial)
+
+# Cook's distance
+cooksd <- cooks.distance(model)
+#sort(cooksd,decreasing = TRUE )
+
+#Any value > 4 / n is considered influential
+#4 / 48842 ≈ 0.0000819
+#threshold is so small, do not appear to be strongly influential, so I will not drop anything.
+```
+
+```{r}
+# STEP 0: Ensure income is a factor BEFORE splitting
+data_onehot$income <- as.factor(data_onehot$income)
+
+# STEP 1: Stratified split
+library(caret)
+set.seed(412)
+train_index <- createDataPartition(data_onehot$income, p = 0.8, list = FALSE)
+train_data <- data_onehot[train_index, ]
+test_data  <- data_onehot[-train_index, ]
+
+# STEP 2: Confirm class balance
+table(train_data$income)
+table(test_data$income)
+
+# STEP 3: Create y (target) variable without modifying train_data
+y <- ifelse(train_data$income == ">50K", 1, 0)
+
+# STEP 4: Refit model
+model <- glm(y ~ age + educational.num + hours.per.week + capital.gain + capital.loss,
+             data = train_data,
+             family = binomial)
+
+model
+```
+
+```{r}
+# Create numeric binary target: 1 = ">50K", 0 = "<=50K"
+y <- ifelse(train_data$income == ">50K", 1, 0)
+
+# Fit logistic regression model using numeric y
+model_numeric <- glm(
+  y ~ ns(age, 3) + ns(educational.num, 3) + ns(hours.per.week, 3) +
+    workclass + marital.status + occupation +
+    relationship + race + gender + native.country +
+    capital.gain + capital.loss,
+  data = train_data,
+  family = binomial
+)
+summary(model_numeric)
+
+```
+
+
+```{r}
+train_data$workclass <- as.factor(train_data$workclass)
+library(splines)
+
+full_model <- glm(
+  income ~ ns(age, 3) + ns(educational.num, 3) + ns(hours.per.week, 3) +
+    workclass + marital.status + occupation +
+    relationship + race + gender + native.country +
+    capital.gain + capital.loss,
+  data = train_data,
+  family = binomial
+)
+summary(full_model)
+
+
+```
+
+
+
+```{r}
+#absence of multicollinearity,
+vif(full_model)
+# All GVIF^(1/(2*Df)) are between 1-2 so we do not have multicollinearity problem. 
+```
+
+
+```{r}
+# Confusion matrix
+pred_probs <- predict(full_model, type = "response")
+pred_class <- ifelse(pred_probs > 0.5, ">50K", "<=50K")
+table(Predicted = pred_class, Actual = train_data$income)
+
+# AUC
+library(pROC)
+roc_obj <- roc(train_data$income, pred_probs)
+auc(roc_obj)
+#0.91 high accuracy  on train data
+```
+
+
+```{r}
+# Predict on test data
+test_probs <- predict(full_model, newdata = test_data, type = "response")
+test_class <- ifelse(test_probs > 0.5, ">50K", "<=50K")
+
+# Confusion matrix
+table(Predicted = test_class, Actual = test_data$income)
+
+# AUC
+library(pROC)
+test_roc <- roc(test_data$income, test_probs)
+auc(test_roc)
+
+#Lower accuracy than train data signaling no overfitting problem.
+```
+
+
+```{r}
+# Define the full file path on your desktop where you want to save the file
+# Replace "C:/Users/USER/Desktop/data_complete.csv" with your desired path
+file_path <- "C:/Users/USER/Desktop/data_complete.csv"
+
+# Save the dataset to a CSV file at the specified path
+# Use row.names = FALSE to exclude row names from the CSV
+write.csv(data_complete, file = file_path, row.names = FALSE)
+
+# Optionally, print a confirmation message
+cat(paste0("Dataset saved to: ", file_path, "\n"))
+```
+
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(forcats)
+
+# reorder workclass by frequency for better visual flow
+data_complete$workclass <- fct_infreq(data_complete$workclass)
+
+# plot: income distribution by workclass
+ggplot(data_complete, aes(x = workclass, fill = income)) +
+  geom_bar(position = "dodge") +  # side-by-side bars
+  scale_fill_manual(values = c("<=50K" = "#FF9999", ">50K" = "#0099CC")) +  # custom colors
+  labs(
+    title = "Income Distribution by Workclass",
+    x = "Workclass",
+    y = "Number of Individuals",
+    fill = "Income Level"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),  # rotated x labels
+    plot.title = element_text(size = 14, face = "bold", hjust = 0.5)  # centered and bold title
+  )
+
+```
+
+```{r}
+# reorder workclass by frequency for better visual flow
+data_complete$race <- fct_infreq(data_complete$race)
+
+ggplot(data_complete, aes(x = race, fill = income)) +
+  geom_bar(position = "dodge") + # side-by-side bars
+  scale_fill_manual(values = c("<=50K" = "#FF9999", ">50K" = "#0099CC")) +  # custom colors
+  labs(title = "Income Distribution by Race",
+       x = "Race",
+       y = "Count",
+       fill = "Income Level") +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),  # rotated x labels
+    plot.title = element_text(size = 14, face = "bold", hjust = 0.5)  # centered and bold title
+  )
+
+```
+```{r}
+ggplot(data_complete, aes(x = gender, fill = income)) +
+  geom_bar(position = "dodge") +
+  labs(title = "Income Distribution by Gender",
+       x = "Gender",
+       y = "Count",
+       fill = "Income Level") +
+  theme_minimal()
+
+```
+
